@@ -49,8 +49,9 @@ All errors are `{ "error": "<code>", "message": "<player-readable>" }`.
 | Status | Code                 | Meaning                                                                |
 | ------ | -------------------- | ---------------------------------------------------------------------- |
 | 400    | `invalid_body`       | Malformed date, bad JSON, JSON nested >32 deep, wrong `version`        |
-| 400    | `name_rejected`      | Name fails the length/charset rules                                    |
+| 400    | `name_rejected`      | Name fails the length, character or fake-dot rules                     |
 | 400    | `name_blocked`       | Name is well formed but reserved or on the blocklist                   |
+| 400    | `name_url`           | Name spells out a web address, such as "evil com" or "www evil"        |
 | 400    | `wrong_board`        | Replay is not this date's board (seed, size, or a handicap)            |
 | 400    | `unverifiable`       | Illegal human move, edited opponent turn, or a torn replay             |
 | 400    | `not_finished`       | The game was abandoned rather than finished                            |
@@ -74,8 +75,20 @@ one line of browser copy, so it must fit both the minute limit and the daily cap
 The browser and Worker both use `src/game/dailySubmission.js` for the envelope
 version and name rules. The Worker validates submissions again. It normalizes
 names to NFC, collapses whitespace and requires 1–16 letters, digits, spaces,
-underscores or hyphens with a visible letter or digit. The server alone checks
-reserved names and blocked terms in `src/names.js`.
+underscores or hyphens with a visible letter or digit. That rules out the dots,
+colons and slashes in a web address. Some scripts have letters or digits drawn
+as a dot. The known ones are refused between two cased letters, or between a
+cased letter and a plain digit, as in `evilꓸcom`. Words in their own scripts keep
+them, and so do Korean dates such as `3ㆍ1`. A name longer than 256 characters is
+refused before any of this, because long runs of mixed accents are slow to
+normalize.
+
+The server alone checks reserved names, blocked terms and addresses spelled out
+without a dot (`evil com`, `www evil`, `evildotgg`) in `src/names.js`.
+
+Neither check catches everything. `evilcom` passes because `telecom` has to, and
+`evil net` because `sky_net` has to. An address written wholly in Lisu letters,
+which look like Latin capitals, passes too.
 
 `GET` is public. Only listed origins receive `Access-Control-Allow-Origin`.
 `OPTIONS` returns `204` with preflight headers. Since simple cross-origin
