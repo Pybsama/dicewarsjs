@@ -6,6 +6,7 @@ import { FIRST_BOARD, fetchDailyLeaderboard, fetchDailyReplay } from '../game/da
 import { readDailyRecord } from '../store/dailyRecords.js';
 import { SetupDialog } from './SetupDialog.jsx';
 import { TableIcon } from './tabletopIcons.jsx';
+import { useTimeLeft } from './hooks/useTimeLeft.js';
 import './dailyStandings.css';
 
 const MS_PER_DAY = 86400000;
@@ -42,8 +43,11 @@ function listBoards(today) {
   return days.map((day, age) => ({ day, label: label(day, age) }));
 }
 
-/** Keep each board that has loaded, so switching days shows it while it refreshes. */
-function useBoards(date) {
+/**
+ * Keep each board that has loaded, so switching days shows it while it refreshes. The end of
+ * a day loads the board again, because its games can be watched from then on.
+ */
+function useBoards(date, today) {
   const [boards, setBoards] = useState({});
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -62,7 +66,7 @@ function useBoards(date) {
     return () => {
       live = false;
     };
-  }, [date, attempt]);
+  }, [date, today, attempt]);
   return [boards[date] ?? {}, () => setAttempt(n => n + 1)];
 }
 
@@ -157,6 +161,7 @@ function StandingsTable({ date, entries, own, onWatch }) {
  */
 export function DailyStandingsDialog({ initialDate, open = true, onWatch, onClose }) {
   const today = dailyDate();
+  const timeLeft = useTimeLeft();
   // Hold a date, not a position, so the board on screen stays put if midnight passes.
   const [picked, setPicked] = useState(initialDate ?? today);
   const [notice, setNotice] = useState(null);
@@ -165,7 +170,9 @@ export function DailyStandingsDialog({ initialDate, open = true, onWatch, onClos
   const boards = useMemo(() => listBoards(today), [today]);
   const date = boards.some(({ day }) => day === picked) ? picked : today;
   const age = boards.findIndex(({ day }) => day === date);
-  const [{ page, error }, retry] = useBoards(date);
+  const [{ page, error }, retry] = useBoards(date, today);
+  // Beside Retry, the count could pass for the time until the next try.
+  const counting = date === today && !error;
 
   const official = readDailyRecord(dailyIdForDate(date)).record?.official;
   const own = page && official ? findOwnEntry(page.entries, official) : null;
@@ -225,13 +232,17 @@ export function DailyStandingsDialog({ initialDate, open = true, onWatch, onClos
           <TableIcon name="chevron" />
           <StepButton label="Next day" to={boards[age - 1]?.day} onPick={pick} />
         </div>
-        {/* The arrows don't say where they lead, and two boards can have the same totals. */}
-        <p className="standings-status" aria-live="polite" aria-atomic="true">
-          <span className="sr-only">{boards[age].label}: </span>
-          {notice ?? error?.message ?? (page ? summarize(page, date === today) : 'Loading…')}
-        </p>
-        {date === today && page?.entries.length > 0 && (
-          <p className="standings-status">Watch today’s top three from 00:00 UTC.</p>
+        <div className="standings-status">
+          {/* The arrows don't say where they lead, and two boards can have the same totals. */}
+          <p aria-live="polite" aria-atomic="true">
+            <span className="sr-only">{boards[age].label}: </span>
+            {notice ?? error?.message ?? (page ? summarize(page, date === today) : 'Loading…')}
+          </p>
+          {/* Not in the live region, which would announce every minute. */}
+          {counting && <p>{timeLeft} left</p>}
+        </div>
+        {counting && page?.entries.length > 0 && (
+          <p className="standings-status">Watch the top three when time runs out.</p>
         )}
         {beyondList && <p>You were #{official.submission.rank} when you posted.</p>}
         {error && (
